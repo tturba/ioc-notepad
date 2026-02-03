@@ -1,69 +1,80 @@
-# Skrypt do automatycznej detekcji IoC ataku na Notepad++ (Backdoor Chrysalis)
-# Uruchom z uprawnieniami Administratora
+# Script for automated IoC detection of Notepad++ attack (Backdoor Chrysalis)
+# Run with Administrator privileges
 
 $ErrorActionPreference = "SilentlyContinue"
-Write-Host "--- Rozpoczynam skanowanie systemu pod kątem IoC Notepad++ Hijack ---" -ForegroundColor Cyan
+Write-Host "--- Starting system scan for Notepad++ Hijack IoCs ---" -ForegroundColor Cyan
 
-# 1. Weryfikacja systemu plików (%AppData%\Bluetooth)
-$appDataPath =::Combine($env:APPDATA, "Bluetooth")
+# 1. File system verification (%AppData%\Bluetooth)
+$appDataPath = [IO.Path]::Combine($env:APPDATA, "Bluetooth")
 if (Test-Path $appDataPath) {
-    Write-Host "[!] ALARM: Wykryto podejrzany katalog: $appDataPath" -ForegroundColor Red
+    Write-Host "[!] ALERT: Suspicious directory detected: $appDataPath" -ForegroundColor Red
     $malFiles = Get-ChildItem -Path $appDataPath -File
     foreach ($file in $malFiles) {
-        if ($file.Name -match "BluetoothService.exe" -or $file.Name -match "log.dll") {
-            Write-Host "    [!!!] Wykryto komponent malware: $($file.FullName)" -ForegroundColor Red [1, 2]
+        if ($file.Name -match "BluetoothService\.exe" -or $file.Name -match "log\.dll") {
+            Write-Host "    [!!!] Malware component detected: $($file.FullName)" -ForegroundColor Red
         } else {
-            Write-Host "    [?] Znaleziono plik: $($file.Name)" -ForegroundColor Yellow
+            Write-Host "    [?] File found: $($file.Name)" -ForegroundColor Yellow
         }
     }
 } else {
-    Write-Host "[+] Nie znaleziono katalogu %AppData%\Bluetooth." -ForegroundColor Green
+    Write-Host "[+] No %AppData%\Bluetooth directory found." -ForegroundColor Green
 }
 
-# 2. Analiza procesów (BluetoothService.exe z AppData)
-$processes = Get-Process "BluetoothService"
+# 2. Process analysis (BluetoothService.exe running from AppData)
+$processes = Get-Process -Name "BluetoothService" -ErrorAction SilentlyContinue
 if ($processes) {
-    Write-Host "[!] Wykryto uruchomiony proces BluetoothService!" -ForegroundColor Red
+    Write-Host "[!] Running process BluetoothService detected!" -ForegroundColor Red
     foreach ($p in $processes) {
-        $path = $p.Path
-        if ($path -like "*AppData*") {
-            Write-Host "    [!!!] KRYTYCZNE: Proces uruchomiony z lokalizacji użytkownika: $path" -ForegroundColor Red [1, 3]
+        $path = $null
+
+        # $p.Path may be empty on some systems / requires access; fallback to MainModule.FileName
+        try { $path = $p.Path } catch {}
+        if (-not $path) {
+            try { $path = $p.MainModule.FileName } catch {}
+        }
+
+        if ($path -and $path -like "*AppData*") {
+            Write-Host "    [!!!] CRITICAL: Process executed from user profile location: $path" -ForegroundColor Red
+        } elseif ($path) {
+            Write-Host "    [*] Process path: $path" -ForegroundColor Yellow
+        } else {
+            Write-Host "    [*] Process path: (unable to read - permissions/OS limitation)" -ForegroundColor Yellow
         }
     }
 }
 
-# 3. Analiza Mutexów (Global\Jdhfv_1.0.1)
-# Uwaga: Wykrycie mutexa potwierdza, że złośliwy kod jest aktualnie aktywny w pamięci.
+# 3. Mutex check (Global\Jdhfv_1.0.1)
+# Note: Detecting the mutex confirms the malicious code is currently active in memory.
 try {
     $mutexName = "Global\Jdhfv_1.0.1"
-    $mutex =::OpenExisting($mutexName)
-    Write-Host "[!!!] ALARM: Wykryto aktywny Mutex: $mutexName. Infekcja jest aktywna!" -ForegroundColor Red [1]
+    $mutex = [System.Threading.Mutex]::OpenExisting($mutexName)
+    Write-Host "[!!!] ALERT: Active mutex detected: $mutexName. Infection is active!" -ForegroundColor Red
     $mutex.Close()
 } catch {
-    Write-Host "[+] Nie wykryto mutexa Global\Jdhfv_1.0.1." -ForegroundColor Green
+    Write-Host "[+] Mutex Global\Jdhfv_1.0.1 not detected." -ForegroundColor Green
 }
 
-# 4. Sprawdzanie katalogu TEMP pod kątem fałszywych instalatorów
+# 4. Check TEMP directory for fake installers
 $tempPath = $env:TEMP
 $badFiles = @("update.exe", "AutoUpdater.exe")
 foreach ($badFile in $badFiles) {
-    $fullPath =::Combine($tempPath, $badFile)
+    $fullPath = [IO.Path]::Combine($tempPath, $badFile)
     if (Test-Path $fullPath) {
-        Write-Host "[!] Wykryto podejrzany plik w %TEMP%: $fullPath" -ForegroundColor Yellow
+        Write-Host "[!] Suspicious file detected in %TEMP%: $fullPath" -ForegroundColor Yellow
     }
 }
 
-# 5. Monitoring aktywnych połączeń GUP.exe
-$gupProc = Get-Process "GUP"
+# 5. Monitor active connections for GUP.exe
+$gupProc = Get-Process -Name "GUP" -ErrorAction SilentlyContinue
 if ($gupProc) {
-    Write-Host "[*] Znaleziono aktywny proces GUP.exe. Sprawdzam połączenia sieciowe..." -ForegroundColor Cyan
-    $connections = Get-NetTCPConnection -ProcessId $gupProc.Id
-    $allowedDomains = @("notepad-plus-plus.org", "github.com", "githubusercontent.com")
-    
+    Write-Host "[*] Active GUP.exe process found. Checking network connections..." -ForegroundColor Cyan
+    $connections = Get-NetTCPConnection -ProcessId $gupProc.Id -ErrorAction SilentlyContinue
+
     foreach ($conn in $connections) {
         $remoteIP = $conn.RemoteAddress
-        Write-Host "    [*] GUP.exe połączony z: $remoteIP. Zweryfikuj czy to adres oficjalny." -ForegroundColor Yellow
+        $remotePort = $conn.RemotePort
+        Write-Host "    [*] GUP.exe connected to: $remoteIP:$remotePort (verify if this is an official endpoint)" -ForegroundColor Yellow
     }
 }
 
-Write-Host "`n--- Skanowanie zakończone ---" -ForegroundColor Cyan
+Write-Host "`n--- Scan finished ---" -ForegroundColor Cyan
