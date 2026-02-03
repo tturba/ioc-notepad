@@ -73,7 +73,7 @@ if ($gupProc) {
     foreach ($conn in $connections) {
         $remoteIP = $conn.RemoteAddress
         $remotePort = $conn.RemotePort
-        Write-Host "    [*] GUP.exe connected to: $remoteIP:$remotePort (verify if this is an official endpoint)" -ForegroundColor Yellow
+        Write-Host Write-Host ” [*] GUP.exe connected to: ${remoteIP}:${remotePort} (verify if this is an official endpoint)” -ForegroundColor Yellow
     }
 }
 
